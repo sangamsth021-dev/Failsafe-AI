@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: failsafe
+      POSTGRES_PASSWORD: failsafe_dev_pw
+      POSTGRES_DB: failsafe_ai
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Applied automatically on first container init. This is the same
+      # migration validated by hand against a live Postgres+pgvector during
+      # development — see prisma/migrations/README in the repo root README
+      # for why it's hand-authored rather than CLI-generated.
+      - ./prisma/migrations/20260730080000_init/migration.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U failsafe -d failsafe_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      FAILSAFE_MODE: ${FAILSAFE_MODE:-dev}
+      DATABASE_URL: postgresql://failsafe:failsafe_dev_pw@postgres:5432/failsafe_ai
+      REDIS_URL: redis://redis:6379
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_PRIMARY_MODEL: ${ANTHROPIC_PRIMARY_MODEL:-claude-haiku-4-5-20251001}
+      ANTHROPIC_SECONDARY_MODEL: ${ANTHROPIC_SECONDARY_MODEL:-claude-sonnet-5}
+      FALLBACK_PROVIDER_BASE_URL: ${FALLBACK_PROVIDER_BASE_URL:-}
+      FALLBACK_PROVIDER_API_KEY: ${FALLBACK_PROVIDER_API_KEY:-}
+      FALLBACK_PROVIDER_MODEL: ${FALLBACK_PROVIDER_MODEL:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_xxx}
+      MODEL_TIMEOUT_MS: ${MODEL_TIMEOUT_MS:-8000}
+      MODEL_MAX_RETRIES: ${MODEL_MAX_RETRIES:-2}
+      CIRCUIT_BREAKER_FAILURE_THRESHOLD: ${CIRCUIT_BREAKER_FAILURE_THRESHOLD:-5}
+      CIRCUIT_BREAKER_COOLDOWN_MS: ${CIRCUIT_BREAKER_COOLDOWN_MS:-30000}
+      ESCALATION_CONFIDENCE_THRESHOLD: ${ESCALATION_CONFIDENCE_THRESHOLD:-0.55}
+      ESCALATION_AMOUNT_LIMIT_USD: ${ESCALATION_AMOUNT_LIMIT_USD:-200}
+      API_PORT: 4000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    environment:
+      FAILSAFE_MODE: ${FAILSAFE_MODE:-dev}
+      DATABASE_URL: postgresql://failsafe:failsafe_dev_pw@postgres:5432/failsafe_ai
+      REDIS_URL: redis://redis:6379
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_xxx}
+      CIRCUIT_BREAKER_FAILURE_THRESHOLD: ${CIRCUIT_BREAKER_FAILURE_THRESHOLD:-5}
+      CIRCUIT_BREAKER_COOLDOWN_MS: ${CIRCUIT_BREAKER_COOLDOWN_MS:-30000}
+      DEAD_LETTER_SCAN_INTERVAL_MS: ${DEAD_LETTER_SCAN_INTERVAL_MS:-15000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: apps/dashboard/Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres-data:

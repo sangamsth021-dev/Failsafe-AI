@@ -1,0 +1,175 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+enum ConversationChannel {
+  WEB_CHAT
+  API
+}
+
+enum ConversationStatus {
+  OPEN
+  RESOLVED
+  ESCALATED
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum CallTier {
+  PRIMARY
+  SECONDARY
+  RULE_BASED
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum EscalationPriority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+enum EscalationStatus {
+  OPEN
+  RESOLVED
+}
+
+/// One end-to-end customer interaction. correlationId ties every log line,
+/// metric, and DB row for this conversation together across every service.
+model Conversation {
+  id            String              @id @default(cuid())
+  customerRef   String
+  channel       ConversationChannel @default(WEB_CHAT)
+  status        ConversationStatus  @default(OPEN)
+  correlationId String              @unique
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  messages          Message[]
+  refundRequests    RefundRequest[]
+  escalationTickets EscalationTicket[]
+  modelCallLogs     ModelCallLog[]
+
+  @@index([status])
+  @@index([customerRef])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           MessageRole
+  content        String
+  modelUsed      String?
+  confidence     Float?
+  latencyMs      Int?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId])
+  @@map("messages")
+}
+
+/// idempotencyKey is generated and written HERE, with status PENDING,
+/// before Stripe is ever called — see packages/stripe-client for why that
+/// ordering is what makes retries safe against double-refunding.
+model RefundRequest {
+  id             String        @id @default(cuid())
+  conversationId String
+  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  orderId        String
+  amountCents    Int
+  status         RefundStatus  @default(PENDING)
+  idempotencyKey String        @unique
+  stripeRefundId String?
+  errorCode      String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([conversationId])
+  @@index([status])
+  @@map("refund_requests")
+}
+
+model EscalationTicket {
+  id             String             @id @default(cuid())
+  conversationId String
+  conversation   Conversation       @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  reason         String
+  priority       EscalationPriority @default(NORMAL)
+  status         EscalationStatus   @default(OPEN)
+  assignedAgent  String?
+  createdAt      DateTime           @default(now())
+  resolvedAt     DateTime?
+
+  @@index([status])
+  @@index([conversationId])
+  @@map("escalation_tickets")
+}
+
+/// One row per attempted tier per model-router call — the audit trail that
+/// makes "prove the fallback chain works" a query instead of a claim.
+model ModelCallLog {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  tier           CallTier
+  modelName      String
+  attemptNumber  Int
+  success        Boolean
+  errorCode      String?
+  latencyMs      Int
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId])
+  @@index([tier])
+  @@map("model_call_logs")
+}
+
+/// embedding is Unsupported because Prisma Client can't type pgvector's
+/// similarity operators — policy retrieval uses $queryRaw with the <=>
+/// cosine-distance operator directly. See apps/api/src/services/policyRetrieval.ts.
+model PolicyDocument {
+  id        String   @id @default(cuid())
+  storeId   String
+  title     String
+  content   String
+  embedding Unsupported("vector(1536)")?
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([storeId])
+  @@map("policy_documents")
+}
+
+/// Anything that failed all retries, all fallback tiers, AND wasn't
+/// something an escalation ticket could hold (e.g. a queue job) lands here
+/// instead of vanishing. Nothing gets silently dropped.
+model DeadLetterJob {
+  id            String    @id @default(cuid())
+  jobType       String
+  payload       Json
+  failureReason String
+  retryCount    Int       @default(0)
+  createdAt     DateTime  @default(now())
+  resolvedAt    DateTime?
+
+  @@index([jobType])
+  @@map("dead_letter_jobs")
+}

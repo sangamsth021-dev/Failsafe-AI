@@ -1,0 +1,26 @@
+{
+  "name": "@failsafe-ai/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "express": "^4.21.1",
+    "ioredis": "^5.4.1",
+    "dotenv": "^16.4.5",
+    "@failsafe-ai/db": "*",
+    "@failsafe-ai/observability": "*",
+    "@failsafe-ai/reliability-kit": "*",
+    "@failsafe-ai/model-router": "*",
+    "@failsafe-ai/stripe-client": "*"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "supertest": "^7.0.0",
+    "@types/supertest": "^6.0.2"
+  }
+}

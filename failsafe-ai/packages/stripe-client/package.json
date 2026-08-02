@@ -1,0 +1,16 @@
+{
+  "name": "@failsafe-ai/stripe-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "stripe": "^17.3.1",
+    "@failsafe-ai/observability": "*",
+    "@failsafe-ai/reliability-kit": "*"
+  }
+}

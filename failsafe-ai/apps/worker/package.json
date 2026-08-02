@@ -1,0 +1,20 @@
+{
+  "name": "@failsafe-ai/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "bullmq": "^5.28.1",
+    "ioredis": "^5.4.1",
+    "dotenv": "^16.4.5",
+    "@failsafe-ai/db": "*",
+    "@failsafe-ai/observability": "*",
+    "@failsafe-ai/reliability-kit": "*",
+    "@failsafe-ai/stripe-client": "*"
+  }
+}
